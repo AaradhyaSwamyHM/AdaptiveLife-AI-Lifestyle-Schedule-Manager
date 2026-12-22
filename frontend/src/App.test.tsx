@@ -497,9 +497,11 @@ describe('AdaptiveLife Frontend Components', () => {
       </AuthProvider>
     );
 
-    const hoursInput = screen.getByLabelText(/Daily time \(HH:MM\)/i) as HTMLInputElement;
-    expect(hoursInput.value).toBe('01:30');
-    expect(hoursInput.placeholder).toBe('01:30');
+    const hhInput = screen.getByLabelText(/Daily time hours \(HH\)/i) as HTMLInputElement;
+    const mmInput = screen.getByLabelText(/Daily time minutes \(MM\)/i) as HTMLInputElement;
+    expect(hhInput.value).toBe('01');
+    expect(mmInput.value).toBe('30');
+    expect(screen.getByText(':')).toBeInTheDocument();
 
     vi.spyOn(api, 'getTaskDetail').mockResolvedValue({
       task: {

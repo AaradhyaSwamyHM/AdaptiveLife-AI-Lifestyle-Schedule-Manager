@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, Edit3, Info, Plus, RotateCcw, Trash2 } from 'lucide-react';
 import { useAuth } from '../../app/AuthContext';
 import { ProposalBanner } from '../../components/ProposalBanner';
@@ -44,7 +44,10 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<TaskCategory>('Academics');
-  const [dailyHours, setDailyHours] = useState('01:30');
+  const [dailyHH, setDailyHH] = useState('01');
+  const [dailyMM, setDailyMM] = useState('30');
+  const mmInputRef = useRef<HTMLInputElement | null>(null);
+  const hhInputRef = useRef<HTMLInputElement | null>(null);
   const [startDate, setStartDate] = useState(today);
   const [deadline, setDeadline] = useState(tomorrow);
   const [priority, setPriority] = useState<number>(3);
@@ -75,7 +78,9 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
       setName(editingTask.name);
       setDescription(editingTask.description);
       setCategory(editingTask.category);
-      setDailyHours(hoursToHHMM(editingTask.daily_hours));
+      const [hh, mm] = hoursToHHMM(editingTask.daily_hours).split(':');
+      setDailyHH(hh || '01');
+      setDailyMM(mm || '30');
       setStartDate(editingTask.start_date);
       setDeadline(editingTask.deadline);
       setPriority(editingTask.priority);
@@ -87,7 +92,8 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
     setName('');
     setDescription('');
     setCategory('Academics');
-    setDailyHours('01:30');
+    setDailyHH('01');
+    setDailyMM('30');
     setStartDate(today);
     setDeadline(tomorrow);
     setPriority(3);
@@ -99,13 +105,15 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
     setError(null);
     setSuccess(null);
 
-    const hrs = hhmmToHours(dailyHours);
+    const hhVal = String(dailyHH || '0').padStart(2, '0');
+    const mmVal = String(dailyMM || '0').padStart(2, '0');
+    const hrs = hhmmToHours(`${hhVal}:${mmVal}`);
     if (!name.trim()) {
       setError('Task Name is required.');
       return;
     }
     if (hrs === null) {
-      setError('Daily time must be in HH:MM format between 00:15 and 16:00 (e.g. 01:30).');
+      setError('Daily time must be between 00:15 and 16:00 (HH:MM).');
       return;
     }
     if (deadline < startDate) {
@@ -253,19 +261,103 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
               <label className="field-label" htmlFor="task-hours">
                 Daily time (HH:MM) *
               </label>
-              <input
-                id="task-hours"
-                type="text"
-                inputMode="numeric"
-                pattern="^[0-9]{1,2}:[0-5][0-9]$"
-                placeholder="01:30"
-                className="input"
-                value={dailyHours}
-                onChange={(e) => setDailyHours(e.target.value)}
-                required
-              />
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '4px 10px',
+                  borderRadius: 10,
+                  border: '1px solid var(--border-color)',
+                  background: 'var(--bg-surface)',
+                  minHeight: 42,
+                }}
+              >
+                <input
+                  ref={hhInputRef}
+                  id="task-hours"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  placeholder="01"
+                  aria-label="Daily time hours (HH)"
+                  value={dailyHH}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                    setDailyHH(digits);
+                    if (digits.length === 2) {
+                      mmInputRef.current?.focus();
+                      mmInputRef.current?.select();
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Math.min(16, Math.max(0, Number(dailyHH || '0')));
+                    setDailyHH(String(num).padStart(2, '0'));
+                  }}
+                  style={{
+                    width: '100%',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    color: 'var(--text-primary)',
+                    fontSize: '1rem',
+                    fontWeight: 700,
+                    textAlign: 'center',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  required
+                />
+                <span
+                  aria-hidden="true"
+                  style={{
+                    fontWeight: 800,
+                    fontSize: '1.15rem',
+                    color: 'var(--text-muted)',
+                    userSelect: 'none',
+                  }}
+                >
+                  :
+                </span>
+                <input
+                  ref={mmInputRef}
+                  id="task-minutes"
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  maxLength={2}
+                  placeholder="30"
+                  aria-label="Daily time minutes (MM)"
+                  value={dailyMM}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, '').slice(0, 2);
+                    setDailyMM(digits);
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Backspace' && dailyMM === '') {
+                      hhInputRef.current?.focus();
+                    }
+                  }}
+                  onBlur={() => {
+                    const num = Math.min(59, Math.max(0, Number(dailyMM || '0')));
+                    setDailyMM(String(num).padStart(2, '0'));
+                  }}
+                  style={{
+                    width: '100%',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    color: 'var(--text-primary)',
+                    fontSize: '1rem',
+                    fontWeight: 700,
+                    textAlign: 'center',
+                    fontVariantNumeric: 'tabular-nums',
+                  }}
+                  required
+                />
+              </div>
               <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', marginTop: 4 }}>
-                e.g. 01:30 = 1h 30m (00:15 – 16:00)
+                Numbers only — fixed colon (00:15 – 16:00)
               </div>
             </div>
           </div>
@@ -400,7 +492,9 @@ export const TasksPage: React.FC<Props> = ({ editingTask, onClearEdit, onInspect
                         setName(t.name);
                         setDescription(t.description);
                         setCategory(t.category);
-                        setDailyHours(hoursToHHMM(t.daily_hours));
+                        const [hh, mm] = hoursToHHMM(t.daily_hours).split(':');
+                        setDailyHH(hh || '01');
+                        setDailyMM(mm || '30');
                         setStartDate(t.start_date);
                         setDeadline(t.deadline);
                         setPriority(t.priority);
