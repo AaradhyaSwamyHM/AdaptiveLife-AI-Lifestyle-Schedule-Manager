@@ -1,0 +1,22 @@
+services:
+  adaptivelife:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: /api/v1
+        INSTALL_LOCAL_WHISPER: "false"
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      APP_ENV: production
+      SQLITE_PATH: /app/data/app.db
+      DISABLE_LOCAL_WHISPER: "true"
+    volumes:
+      - adaptivelife_data:/app/data
+    restart: unless-stopped
+
+volumes:
+  adaptivelife_data:

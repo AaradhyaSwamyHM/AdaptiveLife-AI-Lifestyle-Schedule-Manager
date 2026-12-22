@@ -1,0 +1,55 @@
+services:
+  - type: web
+    name: adaptivelife-pwa
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/v1/health
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_MODE
+        value: sqlite
+      - key: SQLITE_PATH
+        value: /app/data/app.db
+      - key: LOCAL_JWT_SECRET
+        generateValue: true
+      - key: DISABLE_LOCAL_WHISPER
+        value: "true"
+      - key: ENABLE_SCHEDULER_WORKER
+        value: "true"
+      - key: CORS_ORIGINS
+        value: "https://adaptivelife-pwa.onrender.com"
+      # Optional free cloud AI keys (recommended on Render 512 MB free tier!)
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-2.5-flash
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GROQ_STT_MODEL
+        value: whisper-large-v3-turbo
+      # Free HTTPS Email API for OTP (works on Render FREE tier — SMTP 587/465 is blocked on free!)
+      - key: RESEND_API_KEY
+        sync: false
+      - key: RESEND_FROM_EMAIL
+        value: "AdaptiveLife <onboarding@resend.dev>"
+      # Optional Gmail SMTP (only works on Render PAID plans or local/Docker self-hosting)
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      # Optional Firebase Auth
+      - key: FIREBASE_PROJECT_ID
+        sync: false
+      # Persistent Web Push VAPID keys (keep subscriptions valid across redeploys!)
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        value: "mailto:admin@example.com"
