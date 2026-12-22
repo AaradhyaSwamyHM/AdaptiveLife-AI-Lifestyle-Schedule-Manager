@@ -269,11 +269,6 @@ def verify_register_otp(payload: RegisterOtpVerifyRequest, settings: Settings = 
 
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register_local(payload: AuthRegisterRequest, settings: Settings = Depends(get_settings)) -> dict[str, object]:
-    if _is_email_delivery_configured(settings):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Email OTP verification is required to register. Please verify your Gmail address first.",
-        )
     store = get_store(settings)
     try:
         user = store.create_local_user(payload.email, payload.password, full_name=payload.full_name)

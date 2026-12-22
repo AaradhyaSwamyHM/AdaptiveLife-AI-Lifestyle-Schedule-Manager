@@ -88,12 +88,8 @@ export const AuthScreen: React.FC = () => {
           const res = await api.login({ email: email.trim(), password });
           setSession(res.access_token, res.user.id, res.profile);
         } else {
-          // Enforce real email verification via 6-digit OTP before creating an account
-          const res = await api.requestRegisterOtp({ email: email.trim(), password, full_name: fullName.trim() });
-          setInfo(res.message);
-          setResendSeconds(res.resend_after_seconds || 120);
-          setOtp('');
-          setForgotStep('register_otp');
+          const res = await api.register({ email: email.trim(), password, full_name: fullName.trim() });
+          setSession(res.access_token, res.user.id, res.profile);
         }
       }
     } catch (err) {
@@ -390,13 +386,8 @@ export const AuthScreen: React.FC = () => {
               )}
 
               <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%' }}>
-                {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Send Verification OTP'}
+                {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Free Account'}
               </button>
-              {mode === 'register' && (
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center' }}>
-                  Only real, verified email addresses can register — we&apos;ll send a 6-digit OTP to confirm your inbox.
-                </div>
-              )}
 
               {isFirebaseConfigured && (
                 <button
