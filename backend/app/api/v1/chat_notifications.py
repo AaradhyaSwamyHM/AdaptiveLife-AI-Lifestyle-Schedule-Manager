@@ -63,7 +63,7 @@ def list_chat_messages(
         "assistant_name": "TARS",
         "ollama_available": ollama_status["available"],
         "ollama_model": ollama_status.get("model"),
-        "whisper_available": is_whisper_available(),
+        "whisper_available": is_whisper_available() or bool((settings.groq_api_key or "").strip()),
         "whisper_model": get_loaded_whisper_model_name(settings),
         "tts_available": is_tts_available(),
         "tts_voices": ALLOWED_TTS_VOICES,

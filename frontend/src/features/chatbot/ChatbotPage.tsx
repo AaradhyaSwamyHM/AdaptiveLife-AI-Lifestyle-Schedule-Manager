@@ -266,6 +266,7 @@ export const ChatbotPage: React.FC = () => {
   const [transcribing, setTranscribing] = useState(false);
   const [speaking, setSpeaking] = useState(false);
   const [ttsAvailable, setTtsAvailable] = useState<boolean>(false);
+  const [serverSttAvailable, setServerSttAvailable] = useState<boolean>(true);
   const [micNote, setMicNote] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [pendingConfirm, setPendingConfirm] = useState<PendingConfirm | null>(null);
@@ -425,6 +426,7 @@ export const ChatbotPage: React.FC = () => {
       .then((res) => {
         setMessages(res.messages);
         setTtsAvailable(Boolean(res.tts_available));
+        setServerSttAvailable(Boolean(res.whisper_available));
       })
       .catch(() => {});
   }, [isOnline]);
@@ -610,7 +612,8 @@ export const ChatbotPage: React.FC = () => {
     try {
       const recognition = new SpeechRec();
       recognitionRef.current = recognition;
-      recognition.lang = activeVoice.locale || 'en-IN';
+      const curVoice = VOICE_OPTIONS.find((v) => v.value === prefsRef.current.voice) || VOICE_OPTIONS[0];
+      recognition.lang = curVoice.locale || 'en-IN';
       recognition.continuous = false;
       recognition.interimResults = true;
       transcriptRef.current = '';
@@ -622,7 +625,18 @@ export const ChatbotPage: React.FC = () => {
         transcriptRef.current = str.trim();
         setInput(transcriptRef.current);
       };
-      recognition.onerror = () => setMicNote('Mic error — check microphone permission or type directly.');
+      recognition.onerror = (ev: any) => {
+        const code = String(ev?.error || '');
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          setMicNote('Microphone blocked — allow mic permission in browser settings.');
+        } else if (code === 'no-speech') {
+          setMicNote('Didn’t catch that — tap the mic and speak clearly.');
+        } else if (code === 'network') {
+          setMicNote('Browser speech service unavailable — check internet or type directly.');
+        } else {
+          setMicNote('Mic error — check microphone permission or type directly.');
+        }
+      };
       recognition.onend = () => {
         setListening(false);
         recognitionRef.current = null;
@@ -661,10 +675,21 @@ export const ChatbotPage: React.FC = () => {
       }
     }
 
+    const hasBrowserSpeech = Boolean(
+      (window as unknown as { SpeechRecognition?: unknown; webkitSpeechRecognition?: unknown }).SpeechRecognition ||
+        (window as unknown as { webkitSpeechRecognition?: unknown }).webkitSpeechRecognition
+    );
     const canRecordLocal =
-      isOnline && typeof MediaRecorder !== 'undefined' && Boolean(navigator.mediaDevices?.getUserMedia);
+      isOnline &&
+      serverSttAvailable &&
+      typeof MediaRecorder !== 'undefined' &&
+      Boolean(navigator.mediaDevices?.getUserMedia);
     if (!canRecordLocal) {
-      startBrowserSpeechFallback();
+      if (hasBrowserSpeech) {
+        startBrowserSpeechFallback();
+      } else {
+        setMicNote('Voice input is not supported in this browser. Type your message instead.');
+      }
       return;
     }
 
@@ -734,7 +759,13 @@ export const ChatbotPage: React.FC = () => {
           setMicNote('Transcribed — review or hit Send.');
         }
       } catch (err) {
-        setMicNote(err instanceof Error ? err.message : 'Transcription failed.');
+        const msg = err instanceof Error ? err.message : 'Transcription failed.';
+        if (/GROQ_API_KEY|faster-whisper|not configured/i.test(msg)) {
+          setServerSttAvailable(false);
+          setMicNote('Switched to browser voice mode — tap the mic again to speak!');
+        } else {
+          setMicNote(msg);
+        }
       } finally {
         setTranscribing(false);
       }
@@ -1554,6 +1585,10 @@ export const ChatbotPage: React.FC = () => {
           display: 'flex',
           alignItems: 'center',
           gap: 8,
+          width: '100%',
+          maxWidth: '100%',
+          boxSizing: 'border-box',
+          overflow: 'hidden',
           background: activeTheme.panelBg,
           border: `1px solid ${activeTheme.border}`,
           borderRadius: 14,
@@ -1566,6 +1601,13 @@ export const ChatbotPage: React.FC = () => {
           className="btn btn-sm"
           disabled={transcribing}
           style={{
+            flexShrink: 0,
+            width: 38,
+            height: 38,
+            padding: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
             background: listening ? '#dc2626' : transcribing ? '#f59e0b' : activeColor.accentSoft,
             color: listening || transcribing ? '#ffffff' : activeColor.accent,
             borderRadius: 10,
@@ -1587,14 +1629,36 @@ export const ChatbotPage: React.FC = () => {
             }
           }}
           placeholder="Talk or type to TARS..."
-          style={{ flex: 1, background: 'transparent', border: 'none', color: activeTheme.text, fontSize: '0.94rem', outline: 'none', padding: '6px 4px' }}
+          style={{
+            flex: 1,
+            minWidth: 0,
+            width: '100%',
+            background: 'transparent',
+            border: 'none',
+            color: activeTheme.text,
+            fontSize: '0.94rem',
+            outline: 'none',
+            padding: '6px 4px',
+          }}
         />
 
         <button
           type="submit"
           className="btn btn-sm"
           disabled={sending || !input.trim()}
-          style={{ background: activeColor.userBubble, color: '#ffffff', borderRadius: 10, padding: '8px 12px', border: 'none' }}
+          style={{
+            flexShrink: 0,
+            width: 38,
+            height: 38,
+            padding: 0,
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            background: activeColor.userBubble,
+            color: '#ffffff',
+            borderRadius: 10,
+            border: 'none',
+          }}
           aria-label="Send message"
         >
           <Send size={16} />
