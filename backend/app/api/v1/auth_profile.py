@@ -24,6 +24,7 @@ from app.models.schemas import (
     AvailabilityUpdateRequest,
     FeedbackCreateRequest,
     ProfileUpdateRequest,
+    RegisterOtpVerifyRequest,
 )
 from app.scheduler.engine import compute_learning_stats
 
@@ -121,8 +122,127 @@ def auth_mode(settings: Settings = Depends(get_settings)) -> dict[str, object]:
     }
 
 
+def _is_email_delivery_configured(settings: Settings) -> bool:
+    return bool(settings.resend_api_key or (settings.smtp_host and settings.smtp_user and settings.smtp_password))
+
+
+@router.post("/auth/register/request-otp")
+def request_register_otp(payload: AuthRegisterRequest, settings: Settings = Depends(get_settings)) -> dict[str, object]:
+    """Step 1 of verified registration: prove the email/Gmail inbox exists by sending a 6-digit OTP."""
+    store = get_store(settings)
+    if store.get_local_user_by_email(payload.email):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="An account with this email already exists. Please sign in instead.",
+        )
+
+    otp_key = f"reg:{payload.email}"
+    now = time.time()
+    existing = store.get_password_otp(otp_key)
+    if existing and now < float(existing["resend_after"]):
+        retry_after = int(float(existing["resend_after"]) - now) + 1
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Please wait {retry_after} seconds before requesting a new verification code.",
+        )
+
+    otp = f"{secrets.randbelow(900000) + 100000:06d}"
+    otp_hash = _hash_otp(otp_key, otp, settings.local_jwt_secret)
+    store.save_password_otp(
+        otp_key,
+        otp_hash,
+        expires_at=now + _OTP_TTL_SECONDS,
+        resend_after=now + _OTP_RESEND_COOLDOWN_SECONDS,
+    )
+
+    sent = False
+    try:
+        sent = _send_otp_email(settings, payload.email, otp)
+    except Exception as exc:
+        logger.warning("Failed to send registration OTP email to %s: %s", payload.email, exc)
+        store.delete_password_otp(otp_key)
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to send verification code to that email. Please check the address and email settings.",
+        ) from exc
+
+    if sent:
+        return {
+            "sent": True,
+            "email_configured": True,
+            "resend_after_seconds": _OTP_RESEND_COOLDOWN_SECONDS,
+            "expires_in_seconds": _OTP_TTL_SECONDS,
+            "message": f"A 6-digit verification OTP has been sent to {payload.email}.",
+        }
+
+    logger.warning("Email delivery not configured — generated local dev REGISTER OTP for %s: %s", payload.email, otp)
+    return {
+        "sent": True,
+        "email_configured": False,
+        "resend_after_seconds": _OTP_RESEND_COOLDOWN_SECONDS,
+        "expires_in_seconds": _OTP_TTL_SECONDS,
+        "message": (
+            "Email delivery is not configured yet (set RESEND_API_KEY on Render or SMTP_USER/SMTP_PASSWORD in .env). "
+            "For local testing, check the backend server log for the 6-digit verification code."
+        ),
+    }
+
+
+@router.post("/auth/register/verify-otp", status_code=status.HTTP_201_CREATED)
+def verify_register_otp(payload: RegisterOtpVerifyRequest, settings: Settings = Depends(get_settings)) -> dict[str, object]:
+    """Step 2 of verified registration: create the account ONLY after the 6-digit email OTP matches."""
+    store = get_store(settings)
+    otp_key = f"reg:{payload.email}"
+    rec = store.get_password_otp(otp_key)
+    if not rec:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No active verification OTP found. Please request a new code.",
+        )
+
+    now = time.time()
+    if now > float(rec["expires_at"]):
+        store.delete_password_otp(otp_key)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Verification OTP expired. Please request a new code.",
+        )
+
+    if int(rec["attempts"]) >= _OTP_MAX_ATTEMPTS:
+        store.delete_password_otp(otp_key)
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many incorrect attempts. Please request a new verification OTP.",
+        )
+
+    expected = str(rec["otp_hash"])
+    candidate = _hash_otp(otp_key, payload.otp, settings.local_jwt_secret)
+    if not hmac.compare_digest(expected, candidate):
+        attempts = store.increment_otp_attempts(otp_key)
+        left = max(0, _OTP_MAX_ATTEMPTS - attempts)
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Incorrect verification code ({left} attempt(s) left).",
+        )
+
+    try:
+        user = store.create_local_user(payload.email, payload.password, full_name=payload.full_name)
+    except ValueError as exc:
+        store.delete_password_otp(otp_key)
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    store.delete_password_otp(otp_key)
+    token = create_local_access_token(user["id"], user["email"], settings)
+    profile = store.get_profile(user["id"])
+    return {"access_token": token, "token_type": "bearer", "user": user, "profile": profile}
+
+
 @router.post("/auth/register", status_code=status.HTTP_201_CREATED)
 def register_local(payload: AuthRegisterRequest, settings: Settings = Depends(get_settings)) -> dict[str, object]:
+    if _is_email_delivery_configured(settings):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email OTP verification is required to register. Please verify your Gmail address first.",
+        )
     store = get_store(settings)
     try:
         user = store.create_local_user(payload.email, payload.password, full_name=payload.full_name)
@@ -146,11 +266,10 @@ def login_local(payload: AuthLoginRequest, settings: Settings = Depends(get_sett
 
 @router.post("/auth/recover")
 def recover_local(payload: AuthRecoverRequest, settings: Settings = Depends(get_settings)) -> dict[str, object]:
-    store = get_store(settings)
-    ok = store.reset_local_password(payload.email, payload.new_password)
-    if not ok:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="No local account found for that email.")
-    return {"recovered": True, "message": "Password updated. You can now sign in."}
+    raise HTTPException(
+        status_code=status.HTTP_410_GONE,
+        detail="Unverified password recovery is disabled. Please use 'Forgot password?' to sign in with Gmail OTP.",
+    )
 
 
 @router.post("/auth/otp/request")

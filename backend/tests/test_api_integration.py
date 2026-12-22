@@ -719,4 +719,62 @@ def test_web_push_vapid_subscription_dispatch_and_410_revoke(client, monkeypatch
     assert matched and matched[0]["status"] == "sent"
 
 
+def test_verified_otp_registration_and_recover_lockdown(client, monkeypatch):
+    from app.api.v1 import auth_profile
+
+    captured = {}
+
+    def fake_send_email(settings, to_email, otp):
+        captured["email"] = to_email
+        captured["otp"] = otp
+        return True
+
+    monkeypatch.setattr(auth_profile, "_send_otp_email", fake_send_email)
+
+    # 1. Invalid email format rejected
+    bad_fmt = client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"email": "not-an-email", "password": "Password123!", "full_name": "Bad"},
+    )
+    assert bad_fmt.status_code == 422
+
+    # 2. Unverified /auth/recover is locked down (410 Gone)
+    rec = client.post(
+        "/api/v1/auth/recover",
+        json={"email": "newverified@gmail.com", "new_password": "Password123!"},
+    )
+    assert rec.status_code == 410
+
+    # 3. Valid email -> sends OTP, does NOT create account yet!
+    req = client.post(
+        "/api/v1/auth/register/request-otp",
+        json={"email": "newverified@gmail.com", "password": "Password123!", "full_name": "Verified User"},
+    )
+    assert req.status_code == 200
+    assert req.json()["email_configured"] is True
+    assert captured["email"] == "newverified@gmail.com"
+
+    # Login before verifying MUST fail!
+    pre_login = client.post("/api/v1/auth/login", json={"email": "newverified@gmail.com", "password": "Password123!"})
+    assert pre_login.status_code == 401
+
+    # Wrong OTP MUST fail!
+    wrong_otp = "000000" if captured["otp"] != "000000" else "999999"
+    bad_v = client.post(
+        "/api/v1/auth/register/verify-otp",
+        json={"email": "newverified@gmail.com", "otp": wrong_otp, "password": "Password123!", "full_name": "Verified User"},
+    )
+    assert bad_v.status_code == 401
+
+    # Correct OTP creates account & returns JWT!
+    ok_v = client.post(
+        "/api/v1/auth/register/verify-otp",
+        json={"email": "newverified@gmail.com", "otp": captured["otp"], "password": "Password123!", "full_name": "Verified User"},
+    )
+    assert ok_v.status_code == 201
+    assert ok_v.json()["access_token"]
+    assert ok_v.json()["user"]["email"] == "newverified@gmail.com"
+
+
+
 

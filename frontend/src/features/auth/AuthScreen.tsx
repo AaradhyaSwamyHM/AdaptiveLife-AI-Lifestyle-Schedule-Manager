@@ -40,7 +40,7 @@ function formatCountdown(seconds: number): string {
 export const AuthScreen: React.FC = () => {
   const { setSession, authNotice, clearAuthNotice } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
-  const [forgotStep, setForgotStep] = useState<'none' | 'email' | 'otp'>('none');
+  const [forgotStep, setForgotStep] = useState<'none' | 'email' | 'otp' | 'register_otp'>('none');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
@@ -85,11 +85,15 @@ export const AuthScreen: React.FC = () => {
         }
       } else {
         if (mode === 'login') {
-          const res = await api.login({ email, password });
+          const res = await api.login({ email: email.trim(), password });
           setSession(res.access_token, res.user.id, res.profile);
         } else {
-          const res = await api.register({ email, password, full_name: fullName });
-          setSession(res.access_token, res.user.id, res.profile);
+          // Enforce real email verification via 6-digit OTP before creating an account
+          const res = await api.requestRegisterOtp({ email: email.trim(), password, full_name: fullName.trim() });
+          setInfo(res.message);
+          setResendSeconds(res.resend_after_seconds || 120);
+          setOtp('');
+          setForgotStep('register_otp');
         }
       }
     } catch (err) {
@@ -147,10 +151,40 @@ export const AuthScreen: React.FC = () => {
     setInfo(null);
     setLoading(true);
     try {
-      const res = await api.verifyOtp({ email: email.trim(), otp: otp.trim() });
-      setSession(res.access_token, res.user.id, res.profile);
+      if (forgotStep === 'register_otp') {
+        const res = await api.verifyRegisterOtp({
+          email: email.trim(),
+          otp: otp.trim(),
+          password,
+          full_name: fullName.trim(),
+        });
+        setSession(res.access_token, res.user.id, res.profile);
+      } else {
+        const res = await api.verifyOtp({ email: email.trim(), otp: otp.trim() });
+        setSession(res.access_token, res.user.id, res.profile);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Invalid OTP code.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResendRegisterOtp = async () => {
+    setError(null);
+    setInfo(null);
+    setLoading(true);
+    try {
+      const res = await api.requestRegisterOtp({
+        email: email.trim(),
+        password,
+        full_name: fullName.trim(),
+      });
+      setInfo(res.message);
+      setResendSeconds(res.resend_after_seconds || 120);
+      setOtp('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not resend verification code.');
     } finally {
       setLoading(false);
     }
@@ -356,8 +390,13 @@ export const AuthScreen: React.FC = () => {
               )}
 
               <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%' }}>
-                {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Free Account'}
+                {loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Send Verification OTP'}
               </button>
+              {mode === 'register' && (
+                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)', textAlign: 'center' }}>
+                  Only real, verified email addresses can register — we&apos;ll send a 6-digit OTP to confirm your inbox.
+                </div>
+              )}
 
               {isFirebaseConfigured && (
                 <button
@@ -462,9 +501,15 @@ export const AuthScreen: React.FC = () => {
             </button>
 
             <div>
-              <h2 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>Verify OTP</h2>
+              <h2 style={{ margin: 0, fontSize: '1.08rem', color: 'var(--text-primary)' }}>
+                {forgotStep === 'register_otp' ? 'Verify Your Email' : 'Verify OTP'}
+              </h2>
               <p style={{ margin: '4px 0 0', fontSize: '0.83rem', color: 'var(--text-secondary)' }}>
-                Enter the 6-digit code sent to <strong>{email}</strong>.
+                {forgotStep === 'register_otp'
+                  ? 'Enter the 6-digit code sent to '
+                  : 'Enter the 6-digit code sent to '}
+                <strong>{email}</strong>
+                {forgotStep === 'register_otp' ? ' to create your account.' : '.'}
               </p>
             </div>
 
@@ -498,7 +543,7 @@ export const AuthScreen: React.FC = () => {
             )}
 
             <button type="submit" className="btn btn-primary" disabled={loading || otp.length !== 6} style={{ width: '100%' }}>
-              {loading ? 'Verifying...' : 'Verify & Sign In'}
+              {loading ? 'Verifying...' : forgotStep === 'register_otp' ? 'Verify & Create Account' : 'Verify & Sign In'}
             </button>
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.81rem', color: 'var(--text-secondary)' }}>
@@ -507,7 +552,7 @@ export const AuthScreen: React.FC = () => {
                 type="button"
                 className="btn btn-outline btn-sm"
                 disabled={loading || resendSeconds > 0}
-                onClick={() => void handleSendOtp()}
+                onClick={() => void (forgotStep === 'register_otp' ? handleResendRegisterOtp() : handleSendOtp())}
               >
                 <RotateCcw size={13} />
                 {resendSeconds > 0 ? `Resend in ${formatCountdown(resendSeconds)}` : 'Resend OTP'}

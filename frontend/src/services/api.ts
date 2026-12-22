@@ -150,6 +150,27 @@ export const api = {
       body: JSON.stringify(payload),
     }),
 
+  requestRegisterOtp: (payload: { email: string; password: string; full_name: string }) =>
+    rawRequest<{
+      sent: boolean;
+      email_configured: boolean;
+      resend_after_seconds: number;
+      expires_in_seconds: number;
+      message: string;
+    }>('/auth/register/request-otp', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  verifyRegisterOtp: (payload: { email: string; otp: string; password: string; full_name: string }) =>
+    rawRequest<{ access_token: string; user: { id: string; email: string }; profile: Profile }>(
+      '/auth/register/verify-otp',
+      {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      }
+    ),
+
   login: (payload: { email: string; password: string }) =>
     rawRequest<{ access_token: string; user: { id: string; email: string }; profile: Profile }>('/auth/login', {
       method: 'POST',

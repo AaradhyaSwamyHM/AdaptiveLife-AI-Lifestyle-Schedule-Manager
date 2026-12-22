@@ -1,11 +1,21 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time
+import re
 from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.tz import normalize_timezone_name
+
+_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}$")
+
+
+def _validate_email_address(v: str) -> str:
+    cleaned = v.strip().lower()
+    if not _EMAIL_RE.match(cleaned) or ".." in cleaned:
+        raise ValueError("Please enter a valid email address (e.g. yourname@gmail.com).")
+    return cleaned
 
 TaskCategory = Literal[
     "Academics",
@@ -34,9 +44,7 @@ class AuthRegisterRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def check_email(cls, v: str) -> str:
-        if "@" not in v or "." not in v.split("@", 1)[-1]:
-            raise ValueError("Please enter a valid email address.")
-        return v.strip().lower()
+        return _validate_email_address(v)
 
 
 class AuthLoginRequest(BaseModel):
@@ -55,9 +63,27 @@ class AuthOtpRequest(BaseModel):
     @field_validator("email")
     @classmethod
     def check_otp_email(cls, v: str) -> str:
-        if "@" not in v or "." not in v.split("@", 1)[-1]:
-            raise ValueError("Please enter a valid email address.")
-        return v.strip().lower()
+        return _validate_email_address(v)
+
+
+class RegisterOtpVerifyRequest(BaseModel):
+    email: str = Field(..., min_length=3, max_length=254)
+    otp: str = Field(..., min_length=6, max_length=6)
+    password: str = Field(..., min_length=6, max_length=128)
+    full_name: str = Field(default="", max_length=120)
+
+    @field_validator("email")
+    @classmethod
+    def check_reg_verify_email(cls, v: str) -> str:
+        return _validate_email_address(v)
+
+    @field_validator("otp")
+    @classmethod
+    def check_reg_otp_digits(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned.isdigit() or len(cleaned) != 6:
+            raise ValueError("OTP must be a 6-digit number.")
+        return cleaned
 
 
 class AuthOtpVerifyRequest(BaseModel):
