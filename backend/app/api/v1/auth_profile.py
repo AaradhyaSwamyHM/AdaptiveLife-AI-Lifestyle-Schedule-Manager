@@ -56,7 +56,34 @@ def _send_otp_email(settings: Settings, to_email: str, otp: str) -> bool:
         "This code expires in 10 minutes. If you did not request it, you can safely ignore this email."
     )
 
-    # 1. Prefer HTTPS Email API (Resend, port 443) — works on Render FREE tier where SMTP 587/465 is blocked!
+    # 1. Prefer Brevo HTTPS Email API (port 443, 300 free emails/day, sends to ANY Gmail with verified sender!)
+    if settings.brevo_api_key and settings.brevo_from_email:
+        import httpx
+
+        resp = httpx.post(
+            "https://api.brevo.com/v3/smtp/email",
+            headers={
+                "api-key": settings.brevo_api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            json={
+                "sender": {
+                    "name": settings.brevo_from_name or "AdaptiveLife",
+                    "email": settings.brevo_from_email,
+                },
+                "to": [{"email": to_email}],
+                "subject": "AdaptiveLife — Your One-Time Login Code (OTP)",
+                "textContent": text_body,
+                "htmlContent": html_body,
+            },
+            timeout=12.0,
+        )
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Brevo API error ({resp.status_code}): {resp.text[:200]}")
+        return True
+
+    # 2. Fallback to Resend HTTPS Email API (port 443) — works on Render FREE tier
     if settings.resend_api_key:
         import httpx
 
@@ -123,7 +150,11 @@ def auth_mode(settings: Settings = Depends(get_settings)) -> dict[str, object]:
 
 
 def _is_email_delivery_configured(settings: Settings) -> bool:
-    return bool(settings.resend_api_key or (settings.smtp_host and settings.smtp_user and settings.smtp_password))
+    return bool(
+        (settings.brevo_api_key and settings.brevo_from_email)
+        or settings.resend_api_key
+        or (settings.smtp_host and settings.smtp_user and settings.smtp_password)
+    )
 
 
 @router.post("/auth/register/request-otp")
@@ -182,8 +213,8 @@ def request_register_otp(payload: AuthRegisterRequest, settings: Settings = Depe
         "resend_after_seconds": _OTP_RESEND_COOLDOWN_SECONDS,
         "expires_in_seconds": _OTP_TTL_SECONDS,
         "message": (
-            "Email delivery is not configured yet (set RESEND_API_KEY on Render or SMTP_USER/SMTP_PASSWORD in .env). "
-            "For local testing, check the backend server log for the 6-digit verification code."
+            "Email delivery is not configured yet (set BREVO_API_KEY + BREVO_FROM_EMAIL on Render, "
+            "or SMTP_USER + SMTP_PASSWORD in .env). For local testing, check the backend server log for the 6-digit code."
         ),
     }
 
@@ -308,7 +339,7 @@ def request_login_otp(payload: AuthOtpRequest, settings: Settings = Depends(get_
         store.delete_password_otp(payload.email)
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
-            detail="Unable to send OTP email right now. Check your SMTP settings and try again.",
+            detail="Unable to send OTP email right now. Check your Brevo / Resend / SMTP settings and try again.",
         ) from exc
 
     if smtp_sent:

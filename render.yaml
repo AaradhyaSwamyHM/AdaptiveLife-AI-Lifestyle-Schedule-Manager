@@ -29,7 +29,14 @@ services:
         sync: false
       - key: GROQ_STT_MODEL
         value: whisper-large-v3-turbo
-      # Free HTTPS Email API for OTP (works on Render FREE tier — SMTP 587/465 is blocked on free!)
+      # Free HTTPS Email API for OTP (Brevo sends to ANY Gmail on Render FREE — 300/day, no custom domain!)
+      - key: BREVO_API_KEY
+        sync: false
+      - key: BREVO_FROM_EMAIL
+        sync: false
+      - key: BREVO_FROM_NAME
+        value: AdaptiveLife
+      # Alternative HTTPS Email API (Resend — requires custom domain to send to other Gmails)
       - key: RESEND_API_KEY
         sync: false
       - key: RESEND_FROM_EMAIL

@@ -58,6 +58,9 @@ class Settings:
     smtp_user: str = field(default_factory=lambda: os.getenv("SMTP_USER", "").strip())
     smtp_password: str = field(default_factory=lambda: os.getenv("SMTP_PASSWORD", "").strip())
     smtp_from_email: str = field(default_factory=lambda: os.getenv("SMTP_FROM_EMAIL", "").strip())
+    brevo_api_key: str = field(default_factory=lambda: os.getenv("BREVO_API_KEY", "").strip())
+    brevo_from_email: str = field(default_factory=lambda: os.getenv("BREVO_FROM_EMAIL", "").strip())
+    brevo_from_name: str = field(default_factory=lambda: os.getenv("BREVO_FROM_NAME", "AdaptiveLife").strip())
     resend_api_key: str = field(default_factory=lambda: os.getenv("RESEND_API_KEY", "").strip())
     resend_from_email: str = field(
         default_factory=lambda: os.getenv("RESEND_FROM_EMAIL", "AdaptiveLife <onboarding@resend.dev>").strip()

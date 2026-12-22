@@ -776,5 +776,38 @@ def test_verified_otp_registration_and_recover_lockdown(client, monkeypatch):
     assert ok_v.json()["user"]["email"] == "newverified@gmail.com"
 
 
+def test_brevo_otp_email_payload(monkeypatch):
+    from app.api.v1 import auth_profile
+    from app.core.config import Settings
+    import httpx
+
+    sent = {}
+
+    class FakeResp:
+        status_code = 201
+        text = '{"messageId":"<demo>"}'
+
+    def fake_post(url, headers=None, json=None, timeout=None):
+        sent["url"] = url
+        sent["headers"] = headers
+        sent["json"] = json
+        return FakeResp()
+
+    monkeypatch.setattr(httpx, "post", fake_post)
+    cfg = Settings(
+        brevo_api_key="xkeysib-test-key",
+        brevo_from_email="owner@gmail.com",
+        brevo_from_name="AdaptiveLife",
+    )
+    assert auth_profile._is_email_delivery_configured(cfg) is True
+    assert auth_profile._send_otp_email(cfg, "friend@gmail.com", "654321") is True
+    assert sent["url"] == "https://api.brevo.com/v3/smtp/email"
+    assert sent["headers"]["api-key"] == "xkeysib-test-key"
+    assert sent["json"]["sender"] == {"name": "AdaptiveLife", "email": "owner@gmail.com"}
+    assert sent["json"]["to"] == [{"email": "friend@gmail.com"}]
+    assert "654321" in sent["json"]["htmlContent"]
+
+
+
 
 
